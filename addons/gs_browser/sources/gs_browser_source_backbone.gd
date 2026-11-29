@@ -21,7 +21,9 @@ extends GSBrowserSource
 ##
 ## [b]And the listing is still only a list of addresses.[/b] The site sends nothing else (an
 ## address, the ports, the game's query protocols), and if it ever did, this would discard
-## it: what a server is doing is what the server says when asked. A site that has not heard
+## it. The protocols are kept on the target for one decision, whether there is any query
+## this platform can make (see [member GSBrowserTarget.protocols]), and never shown:
+## what a server is doing is what the server says when asked. A site that has not heard
 ## from a server in ten minutes still lists it, and the player who clicks it wants to know
 ## that before they connect, not after.
 
@@ -171,6 +173,9 @@ static func _collect(doc: Variant, out: Array[GSBrowserTarget], seen: Dictionary
 		var query_port := _port(row.get("queryPort", row.get("query_port")))
 		if query_port > 0 and query_port <= 65535 and query_port != port:
 			target.query_port = query_port
+
+		# Kept only so a browser with no UDP can skip a server it has no way to ask.
+		target.set_protocols(row.get("protocols", []))
 
 		# One server listed twice (a page boundary moved under a refresh) is one row.
 		var key := target.key()

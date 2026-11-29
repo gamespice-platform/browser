@@ -117,6 +117,8 @@ class _Attempt extends RefCounted:
 	var tried_dqp: bool = false
 	var tried_a2s: bool = false
 	var tried_web: bool = false
+	## Set when no query was made at all (see [method GSBrowser.probe_refusal]).
+	var skipped: GSError = null
 
 	func poll(now_ms: int) -> bool:
 		if client == null:
@@ -124,6 +126,8 @@ class _Attempt extends RefCounted:
 		return client.poll(now_ms)
 
 	func result() -> GSResult:
+		if skipped != null:
+			return GSResult.failure(skipped)
 		if client == null:
 			return GSResult.fail(GSError.CODE_INTERNAL, "No query was started.")
 		return client.result
@@ -360,6 +364,17 @@ func _begin(entry: GSBrowserEntry, want: PackedStringArray) -> _Attempt:
 			else GSBrowserTarget.Protocol.DQP_WEB
 		)
 
+	var refusal := probe_refusal(entry.target, GSPlatform.has_udp(), _page_host())
+	if refusal != null:
+		# No socket, and nothing above debug: a row this platform cannot ask is not a
+		# fault, and a warning per row is the console noise this exists to prevent.
+		attempt.skipped = refusal
+		GSLog.debug(CHANNEL, "a server was not queried", {
+			"address": entry.target.join_address(), "why": refusal.message,
+		})
+		_active.append(attempt)
+		return attempt
+
 	match protocol:
 		GSBrowserTarget.Protocol.A2S:
 			attempt.tried_a2s = true
@@ -391,6 +406,54 @@ func _begin(entry: GSBrowserEntry, want: PackedStringArray) -> _Attempt:
 
 	_active.append(attempt)
 	return attempt
+
+
+## Why [param target] must not be asked at all from here, or null to ask it.
+##
+## [param page_host] is the web page's host, "" off the web. Two cases, both decided
+## before a socket exists, because a browser logs a failed WebSocket to its console
+## whatever the script does:
+## [br]- no UDP, and a listing said the server speaks A2S and nothing of DQP's (with no
+## WebSocket URL of its own to say otherwise): there is no query this platform can make;
+## [br]- a page served from a real host, and a loopback target the player did not type
+## ([member GSBrowserTarget.typed]): no visitor's 127.0.0.1 is the server.
+## [br]Both fail with [constant GSError.CODE_UNSUPPORTED], which an entry shows as
+## [constant GSBrowserEntry.Status.UNQUERYABLE]. A desktop build has UDP and no page, so
+## neither applies there.
+static func probe_refusal(target: GSBrowserTarget, has_udp: bool, page_host: String) -> GSError:
+	if target == null:
+		return GSError.make(GSError.CODE_INVALID, "No target.")
+
+	if not has_udp and target.websocket_url == "" and not target.may_speak_dqp():
+		return GSError.make(
+			GSError.CODE_UNSUPPORTED,
+			"This server answers only %s, which needs UDP this platform does not have."
+				% "/".join(target.protocols).to_upper()
+		)
+
+	if (
+		page_host != ""
+		and not GSBrowserTarget.is_loopback_host(page_host)
+		and GSBrowserTarget.is_loopback_host(target.query_host())
+		and not target.typed
+	):
+		return GSError.make(
+			GSError.CODE_UNSUPPORTED,
+			"A loopback address is this visitor's own machine, not a server this page lists."
+		)
+
+	return null
+
+
+## The web page's host name, or "" off the web.
+static func _page_host() -> String:
+	if not GSPlatform.is_web():
+		return ""
+	var loc: Variant = GSWeb.get_global("location")
+	if loc == null:
+		return ""
+	var host: Variant = loc.hostname
+	return str(host) if host != null else ""
 
 
 ## Whether a failed DQP attempt should be retried as A2S.

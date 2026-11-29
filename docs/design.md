@@ -45,6 +45,17 @@ Here a query is an object with `poll(now_ms)`, `GSBrowser` pumps them in `_proce
 
 `GSBrowserWsClient` does not upgrade `ws://` to `wss://` on a secure page. `GSWeb.is_secure_context()` is not "the page is HTTPS" (a browser treats `http://localhost` as a trustworthy origin), and gs-core's transport once upgraded every development page's socket and failed against a server with no certificate. The scheme is the caller's.
 
+### What a page does not ask at all
+
+A browser logs a failed WebSocket (`ERR_CONNECTION_RESET`, `ERR_CONNECTION_REFUSED`) to its console whatever the script does with the error, and a release smoke reads that console. So `GSBrowser.probe_refusal(target, has_udp, page_host)` decides before any socket exists, and a refused target becomes `GSBrowserEntry.Status.UNQUERYABLE` ("unqueryable") with the listing's address still on the row, logged at debug only:
+
+| Case | Why |
+| --- | --- |
+| No UDP, `target.protocols` (from the listing) non-empty with no DQP name in it, no `websocket_url` | The site's scanner lists `["A2S"]` with a UDP query port; a WebSocket to that port is a reset. Empty `protocols` is "nobody said", which is still asked. |
+| A page whose host is not loopback, a loopback target (`query_host()`, the WebSocket URL's host if set), and `target.typed` false | No visitor's 127.0.0.1 is the server. A game sets `typed` on what the player typed into its address box, which is still asked. |
+
+A desktop build has UDP and no page, so neither row applies there. The site has no protocol value for DQP (website-city `server_list_query.ts`), so a gs-server it lists as `["A2S"]` is unqueryable from a page until the listing carries a DQP or WebSocket hint.
+
 ## Sources, and the site's listing
 
 A `GSBrowserSource` produces addresses. `GSBrowserSourceList` is a fixed list; `GSBrowserSourceBackbone` reads website-city's `GET /api/content/server/list` (contract: website-city `docs/api/public-content-api.md#the-server-listing`): `data` rows of `host`, `port`, `queryPort`, `protocols`, `app`, paged by `pagination.totalPages`, filtered to one game by `?app=<slug>`. It also reads the looser shapes a community's own listing might send (a bare array, `servers`, `ip`/`address`, `query_port`).
@@ -53,7 +64,7 @@ It is anonymous, over gs-core's `GSHttp`, and never goes through gs-auth. The fi
 
 Configuration is `GSBrowserBackboneConfig` (`--browser-*`, `GS_BROWSER_*`), and an empty `backbone_url` turns the source off: a browser that reaches out to a website as it opens is a surprise in a LAN build or a test. `max_pages` caps how much of a long listing one refresh reads, because every row is a packet the browser sends next. The source is a `RefCounted` and HTTP needs a node in the tree, so `GSBrowser.add_source` calls `GSBrowserSource.attached(browser)` and the source puts its own `GSHttp` under the browser unless `http` was assigned.
 
-Every field a source carries about a server is discarded and asked of the server directly. A listing is a place to find servers, not a source of truth about what they are doing: a site that has not heard from a server in ten minutes still lists it.
+Every field a source carries about a server is discarded and asked of the server directly, except `protocols`, which is kept on the target only to skip a server a page has no way to ask (above). A listing is a place to find servers, not a source of truth about what they are doing: a site that has not heard from a server in ten minutes still lists it.
 
 A listing hands out names as well as IPs (a server whose team addresses it by hostname is listed by that name), and `PacketPeerUDP.connect_to_host` takes only an IP. So the UDP clients look a name up first through the engine's threaded resolver (`GSBrowserQuery.lookup_begin` / `lookup_poll`), preferring an IPv4 answer, and a name that does not resolve is an offline row. Before this, every hostname-listed server showed as refused, with an "Invalid IP address" engine error per row.
 

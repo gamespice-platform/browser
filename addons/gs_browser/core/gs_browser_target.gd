@@ -45,6 +45,28 @@ var websocket_url: String = ""
 ## Free-form: which source produced this target, for a browser that groups by it.
 var source: StringName = &""
 
+## The query protocols a listing says this server's game speaks, lowercased
+## ([code]a2s[/code], [code]eos[/code], [code]dqp[/code]...). Empty means nobody said,
+## which is the ordinary case.
+##
+## Used for one thing only: not opening a socket that cannot work. A listing that says
+## a server speaks A2S and nothing of DQP's, read on a platform with no UDP, leaves no
+## query to make, and a WebSocket aimed at a UDP port is a connection reset the page's
+## console reports as an error. It never fills a row; the server is still the only
+## authority on what it is doing.
+var protocols: PackedStringArray = PackedStringArray()
+
+## Whether a player typed this address in this session, rather than a source, a
+## history file or a default producing it.
+##
+## A web page served from a real host does not probe a loopback address on its own:
+## no visitor's 127.0.0.1 is the server, and the refused connection is console noise.
+## A player who typed one asked for exactly that, so it is asked. Not saved.
+var typed: bool = false
+
+## The names in [member protocols] that mean the server answers DQP in some form.
+const DQP_PROTOCOLS: Array[String] = ["dqp", "dqp_web", "dqp-ws", "dqp_ws", "ws", "websocket"]
+
 
 static func make(
 	p_address: String, p_port: int = 27015, p_protocol: Protocol = Protocol.AUTO
@@ -133,6 +155,54 @@ static func is_plausible_host(host: String) -> bool:
 	return alphanumerics > 0
 
 
+## Sets [member protocols] from a listing's array, lowercased; anything not a string is
+## dropped.
+func set_protocols(names: Variant) -> void:
+	var out := PackedStringArray()
+	if typeof(names) == TYPE_ARRAY or typeof(names) == TYPE_PACKED_STRING_ARRAY:
+		for n in names:
+			if typeof(n) == TYPE_STRING or typeof(n) == TYPE_STRING_NAME:
+				var name := str(n).strip_edges().to_lower()
+				if name != "" and not out.has(name):
+					out.append(name)
+	protocols = out
+
+
+## False only when a listing named this server's protocols and none of them is DQP.
+## Not knowing is not "no": an empty [member protocols] may speak DQP.
+func may_speak_dqp() -> bool:
+	if protocols.is_empty():
+		return true
+	for name in protocols:
+		if DQP_PROTOCOLS.has(name):
+			return true
+	return false
+
+
+## Whether [param host] names this machine: [code]localhost[/code], 127.0.0.0/8,
+## [code]::1[/code] (bracketed or not) or [code]0.0.0.0[/code].
+static func is_loopback_host(host: String) -> bool:
+	var h := host.strip_edges().to_lower().trim_prefix("[").trim_suffix("]")
+	return (
+		h == "localhost" or h.ends_with(".localhost") or h == "::1"
+		or h.begins_with("127.") or h == "0.0.0.0"
+	)
+
+
+## The host a query actually goes to: [member websocket_url]'s when that is set.
+func query_host() -> String:
+	if websocket_url == "":
+		return address
+	var rest := websocket_url
+	var scheme := rest.find("://")
+	if scheme >= 0:
+		rest = rest.substr(scheme + 3)
+	rest = rest.split("/")[0]
+	if rest.begins_with("["):
+		return rest.substr(1, maxi(0, rest.find("]") - 1))
+	return rest.rsplit(":", true, 1)[0] if rest.count(":") == 1 else rest
+
+
 ## The port to send a query to.
 func effective_query_port() -> int:
 	return query_port if query_port > 0 else port
@@ -162,6 +232,8 @@ func duplicate_target() -> GSBrowserTarget:
 	out.protocol = protocol
 	out.websocket_url = websocket_url
 	out.source = source
+	out.protocols = protocols.duplicate()
+	out.typed = typed
 	return out
 
 
@@ -175,6 +247,8 @@ func to_dictionary() -> Dictionary:
 		out["websocket_url"] = websocket_url
 	if source != &"":
 		out["source"] = String(source)
+	if not protocols.is_empty():
+		out["protocols"] = Array(protocols)
 	return out
 
 
@@ -187,6 +261,7 @@ static func from_dictionary(data: Dictionary) -> GSResult:
 	out.query_port = int(data.get("query_port", 0))
 	out.websocket_url = str(data.get("websocket_url", ""))
 	out.source = StringName(str(data.get("source", "")))
+	out.set_protocols(data.get("protocols", []))
 
 	var named := protocol_from_name(str(data.get("protocol", "auto")))
 	if named < 0:

@@ -19,6 +19,9 @@ enum Status {
 	ONLINE,     ## Answered.
 	OFFLINE,    ## Did not answer in time.
 	REFUSED,    ## Answered with an error, or with something unparseable.
+	## Not asked, because this platform has no way to: an A2S-only server from a page
+	## with no UDP, or a loopback address a web page did not get from the player.
+	UNQUERYABLE,
 }
 
 ## Longest string kept from a response. A hostname of forty kilobytes is not a
@@ -191,7 +194,13 @@ func apply_a2s_players(rows: Array) -> void:
 
 
 func mark_offline(err: GSError) -> void:
-	status = Status.OFFLINE if err.code == GSError.CODE_TIMEOUT else Status.REFUSED
+	match err.code:
+		GSError.CODE_TIMEOUT:
+			status = Status.OFFLINE
+		GSError.CODE_UNSUPPORTED:
+			status = Status.UNQUERYABLE
+		_:
+			status = Status.REFUSED
 	error = err
 	ping_ms = -1
 
@@ -325,7 +334,7 @@ static func from_dictionary(data: Dictionary) -> GSResult:
 
 
 func status_name() -> String:
-	return ["unknown", "online", "offline", "refused"][int(status)]
+	return ["unknown", "online", "offline", "refused", "unqueryable"][int(status)]
 
 
 func describe() -> String:

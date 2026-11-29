@@ -44,7 +44,7 @@ The family's two steps ([family CLAUDE.md](../../CLAUDE.md#validating-anything))
 - Identity is the game port; a timeout keeps the old counts; unmeasured ping is -1 and sorts last; every sort has a stable tie-break; `unchanged` applies nothing. [design](docs/design.md#decisions-that-look-arbitrary-and-are-not)
 - AUTO falls back to A2S on a timeout or parse failure, never on a refusal, and picks WebSocket from `GSPlatform.has_udp()`. [design](docs/design.md#where-it-runs)
 - Never upgrade `ws://` to `wss://` from `is_secure_context()`. [design](docs/design.md#where-it-runs)
-- Discard every field a listing carries; ask the server. [design](docs/design.md#sources-and-the-sites-listing)
+- Discard every field a listing carries; ask the server. The one exception is `protocols`, kept only so `GSBrowser.probe_refusal` can skip what a page cannot ask (A2S-only with no UDP; loopback the player did not type) before any socket exists. [design](docs/design.md#what-a-page-does-not-ask-at-all) [design](docs/design.md#sources-and-the-sites-listing)
 - The backbone source is anonymous HTTP, never GameSpice Auth's client (it prefixes the integration path and sends a server token). [design](docs/design.md#sources-and-the-sites-listing)
 - A UDP socket takes only an IP: the UDP clients resolve a name first (`lookup_begin`/`lookup_poll`, IPv4 preferred); an override of `close()` calls `lookup_cancel()`. [design](docs/design.md#sources-and-the-sites-listing)
 
