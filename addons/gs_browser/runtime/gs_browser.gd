@@ -453,7 +453,7 @@ static func _page_host() -> String:
 	if loc == null:
 		return ""
 	var host: Variant = loc.hostname
-	return str(host) if host != null else ""
+	return host if host is String else ""
 
 
 ## Whether a failed DQP attempt should be retried as A2S.
