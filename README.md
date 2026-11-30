@@ -1,4 +1,4 @@
-[![Browser - GameSpice addon](docs/banner.png)](https://moddingcommunity.com/a/35-gs-browser)
+[![Browser - GameSpice addon](https://raw.githubusercontent.com/gamespice-platform/browser/main/docs/banner.png)](https://moddingcommunity.com/a/35-gs-browser)
 
 A server browser for Godot 4.7+: a query client and a list model. It asks game servers what they are, then gives you sources, filters, sorting, favourites and history. Part of the [GameSpice](https://github.com/gamespice-platform) family. It needs only [GameSpice Core](https://github.com/gamespice-platform/core).
 
