@@ -1,0 +1,22 @@
+# Runtime scripts checked by gs-ci scripts/check-gd-perf.py (tools/gd_perf_lint.py).
+# One fnmatch glob per line over tracked paths. Baseline: ci/efficiency/gd-perf.tsv (shrink only).
+addons/gs_browser/core/gs_browser_entry.gd
+addons/gs_browser/core/gs_browser_filter.gd
+addons/gs_browser/core/gs_browser_score.gd
+addons/gs_browser/core/gs_browser_target.gd
+addons/gs_browser/gs_browser_plugin.gd
+addons/gs_browser/query/gs_browser_a2s.gd
+addons/gs_browser/query/gs_browser_a2s_client.gd
+addons/gs_browser/query/gs_browser_dqp.gd
+addons/gs_browser/query/gs_browser_dqp_client.gd
+addons/gs_browser/query/gs_browser_query.gd
+addons/gs_browser/query/gs_browser_ws_client.gd
+addons/gs_browser/runtime/gs_browser.gd
+addons/gs_browser/runtime/gs_browser_favourites.gd
+addons/gs_browser/sources/gs_browser_backbone_config.gd
+addons/gs_browser/sources/gs_browser_source.gd
+addons/gs_browser/sources/gs_browser_source_backbone.gd
+addons/gs_browser/sources/gs_browser_source_list.gd
+
+# Run once or per event (specs, validation, parsing, serialization), not per frame:
+cold+: ^(from_.*|to_.*|describe.*|specs|cvar_specs|set_cvar|follow_cvars|validate.*|parse_.*|_parse_.*|serialize.*|deserialize.*|save.*|_save.*|open.*|close.*|start.*|stop.*|connect.*|disconnect.*)$
