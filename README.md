@@ -14,10 +14,32 @@ It speaks three protocols, so one browser can list any server:
 
 GameSpice Server Query is what this asks, but it is not a dependency. The wire formats are implemented here.
 
-## Install
+## Install / Getting started
 
 1. Copy `addons/gs_browser/` and `addons/gs_core/` into your project.
 2. Enable gs-browser in *Project > Project Settings > Plugins*.
+
+```bash
+git clone https://github.com/gamespice-platform/browser
+cp -r browser/addons/gs_browser your-project/addons/   # then enable the plugin
+```
+
+## What it does
+
+| Class | What it does |
+| --- | --- |
+| `GSBrowser` | A server list: where the servers are, what they are doing, and in what order to draw them. |
+| `GSBrowserA2s` | The client half of A2S, the twenty-year-old query protocol. |
+| `GSBrowserA2sClient` | One A2S query in flight, pumped the same way [GSBrowserDqpClient] is. |
+| `GSBrowserBackboneConfig` | Where [GSBrowserSourceBackbone] reads its listing from, layered like every gs-* config. |
+| `GSBrowserDqp` | The client half of the dot query protocol (DQP), as a codec with no socket. |
+| `GSBrowserDqpClient` | One DQP query in flight, as a state machine somebody else pumps. |
+| `GSBrowserEntry` | One row in a server browser: what a server said about itself, plus what asking it cost. |
+| `GSBrowserFavourites` | A player's saved servers and where they have been, on disk. |
+| `GSBrowserFilter` | What a player wants to see, and in what order. |
+| `GSBrowserQuery` | One query in flight. The interface [GSBrowser] pumps, and the reason it can. |
+| `GSBrowserScore` | The one "Best" ranking, shared by the server list's Best sort and Quick Play. |
+| `GSBrowserSource` | Where a list of addresses comes from. |
 
 ## Quick start
 
@@ -98,6 +120,10 @@ These games vendor it:
 - [Zombie Zone](https://zeesgames.com/zombie-zone)
 
 The whole collection is at [zeesgames.com](https://zeesgames.com).
+
+## Documentation
+
+- [`docs/design.md`](docs/design.md): GameSpice Browser design.
 
 ## Status
 
