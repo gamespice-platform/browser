@@ -14,6 +14,14 @@ It speaks three protocols, so one browser can list any server:
 
 GameSpice Server Query is what this asks, but it is not a dependency. The wire formats are implemented here.
 
+## In game
+
+The list model and query client behind a game's server list. The menu around it is the game's.
+
+![the Servers tab, shown with sample entries](https://raw.githubusercontent.com/zees-games/game-fatal-contact/main/docs/screenshots/server_browser.jpg)
+
+Fatal Contact: the Servers tab, shown with sample entries.
+
 ## Install / Getting started
 
 1. Copy `addons/gs_browser/` and `addons/gs_core/` into your project.
