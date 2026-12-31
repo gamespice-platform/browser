@@ -1,5 +1,5 @@
 class_name GSBrowserTarget
-extends RefCounted
+extends GSSimBrowserTarget
 
 ## An address to ask, and which protocol to ask it in.
 ##
@@ -117,111 +117,6 @@ static func parse(text: String, default_port: int = 27015) -> GSResult:
 		)
 
 	return GSResult.success(make(host, port))
-
-
-## Whether [param host] could be a hostname or an IP address at all.
-##
-## Not a resolver and not a validator — a name that passes here may still not exist.
-## It is a filter against the thing a shipped server list actually contains: a line
-## somebody typed. Without it "not a host:::" parses as a host, the browser opens a
-## socket to it, and the entry sits at "offline" looking like a server that is down
-## rather than like a typo in a file.
-static func is_plausible_host(host: String) -> bool:
-	if host == "" or host.length() > 253:
-		return false
-
-	if host.begins_with(".") or host.ends_with(".") or host.begins_with("-"):
-		return false
-
-	var alphanumerics := 0
-
-	for i in host.length():
-		var c := host[i]
-		var is_letter := (c >= "a" and c <= "z") or (c >= "A" and c <= "Z")
-		var is_digit := c >= "0" and c <= "9"
-
-		if is_letter or is_digit:
-			alphanumerics += 1
-			continue
-
-		# Colons for IPv6, and a percent sign for its zone id — `fe80::1%eth0` is a
-		# perfectly ordinary link-local address and refusing it would make a LAN
-		# browser useless on exactly the network it is for.
-		if c == "." or c == "-" or c == "_" or c == ":" or c == "%":
-			continue
-
-		return false
-
-	return alphanumerics > 0
-
-
-## Sets [member protocols] from a listing's array, lowercased; anything not a string is
-## dropped.
-func set_protocols(names: Variant) -> void:
-	var out := PackedStringArray()
-	if typeof(names) == TYPE_ARRAY or typeof(names) == TYPE_PACKED_STRING_ARRAY:
-		for n in names:
-			if typeof(n) == TYPE_STRING or typeof(n) == TYPE_STRING_NAME:
-				var name := str(n).strip_edges().to_lower()
-				if name != "" and not out.has(name):
-					out.append(name)
-	protocols = out
-
-
-## False only when a listing named this server's protocols and none of them is DQP.
-## Not knowing is not "no": an empty [member protocols] may speak DQP.
-func may_speak_dqp() -> bool:
-	if protocols.is_empty():
-		return true
-	for name in protocols:
-		if DQP_PROTOCOLS.has(name):
-			return true
-	return false
-
-
-## Whether [param host] names this machine: [code]localhost[/code], 127.0.0.0/8,
-## [code]::1[/code] (bracketed or not) or [code]0.0.0.0[/code].
-static func is_loopback_host(host: String) -> bool:
-	var h := host.strip_edges().to_lower().trim_prefix("[").trim_suffix("]")
-	return (
-		h == "localhost" or h.ends_with(".localhost") or h == "::1"
-		or h.begins_with("127.") or h == "0.0.0.0"
-	)
-
-
-## The host a query actually goes to: [member websocket_url]'s when that is set.
-func query_host() -> String:
-	if websocket_url == "":
-		return address
-	var rest := websocket_url
-	var scheme := rest.find("://")
-	if scheme >= 0:
-		rest = rest.substr(scheme + 3)
-	rest = rest.split("/")[0]
-	if rest.begins_with("["):
-		return rest.substr(1, maxi(0, rest.find("]") - 1))
-	return rest.rsplit(":", true, 1)[0] if rest.count(":") == 1 else rest
-
-
-## The port to send a query to.
-func effective_query_port() -> int:
-	return query_port if query_port > 0 else port
-
-
-## The stable identity of a server in a list.
-##
-## Keyed on the [i]game[/i] port rather than the query port: the same server behind
-## two query ports is one server, and a query port that moves must not create a
-## second row a player thinks is somewhere new.
-func key() -> String:
-	return "%s:%d" % [address, port]
-
-
-## What a player pastes to connect.
-func join_address() -> String:
-	if address.contains(":"):
-		return "[%s]:%d" % [address, port]
-	return "%s:%d" % [address, port]
 
 
 func duplicate_target() -> GSBrowserTarget:

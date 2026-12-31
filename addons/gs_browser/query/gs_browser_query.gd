@@ -1,5 +1,5 @@
 class_name GSBrowserQuery
-extends RefCounted
+extends GSSimBrowserQuery
 
 ## One query in flight. The interface [GSBrowser] pumps, and the reason it can.
 ##
@@ -17,6 +17,7 @@ extends RefCounted
 ## which throws away the return type of the one method the whole design turns on.
 
 const CHANNEL := "browser"
+const _log_type := GSLog
 
 ## Where to ask.
 var target: GSBrowserTarget = null
@@ -50,141 +51,5 @@ func query_name() -> StringName:
 	return &"query"
 
 
-## Opens whatever is needed and sends the first request. Override.
-func begin() -> GSResult:
-	return GSResult.fail(
-		GSError.CODE_UNSUPPORTED, "This query does not know how to start."
-	)
-
-
-## Advances the exchange. Returns true when [member result] is set. Override.
-func poll(_now_ms: int) -> bool:
-	return true
-
-
-## Releases the socket. Safe to call twice, and called on every finishing path —
-## a browser that abandons two hundred queries holds two hundred sockets otherwise.
-## A subclass that overrides it calls [method lookup_cancel] too.
-func close() -> void:
-	lookup_cancel()
-
-
-# --- Name lookup -------------------------------------------------------------
-
-## [b]A UDP socket takes an IP, and a listing hands out names.[/b] A server whose team
-## addresses it by hostname is listed by that hostname — it is the same server whatever
-## the name resolves to this week — and [method PacketPeerUDP.connect_to_host] refuses a
-## name with "Invalid IP address", which reached a player as the server being down. So
-## the UDP clients look the name up first, through the engine's threaded resolver,
-## because a blocking lookup per row is a refresh that freezes the frame once per server.
-
 var _lookup_id: int = -1
 var _lookup_deadline: int = 0
-
-
-## Starts a lookup if the target is a name. [code]success(ip)[/code] when the address is
-## already an IP, [code]success("")[/code] when a lookup is now pending (poll
-## [method lookup_poll]), a failure when one could not be started.
-func lookup_begin() -> GSResult:
-	var host := target.address.trim_prefix("[").trim_suffix("]")
-	if host.is_valid_ip_address():
-		return GSResult.success(host)
-
-	_lookup_id = IP.resolve_hostname_queue_item(host, IP.TYPE_ANY)
-	if _lookup_id == IP.RESOLVER_INVALID_ID:
-		_lookup_id = -1
-		return GSResult.fail(
-			GSError.CODE_NETWORK, "Could not start a name lookup.", host
-		)
-
-	_lookup_deadline = Time.get_ticks_msec() + timeout_ms
-	return GSResult.success("")
-
-
-func lookup_pending() -> bool:
-	return _lookup_id >= 0
-
-
-## [code]success("")[/code] while still waiting, [code]success(ip)[/code] once resolved,
-## a failure when the name does not resolve or the lookup outlived [member timeout_ms].
-func lookup_poll(now_ms: int) -> GSResult:
-	if _lookup_id < 0:
-		return GSResult.fail(GSError.CODE_STATE, "No name lookup is running.")
-
-	match IP.get_resolve_item_status(_lookup_id):
-		IP.RESOLVER_STATUS_WAITING:
-			if now_ms >= _lookup_deadline:
-				lookup_cancel()
-				return GSResult.fail(
-					GSError.CODE_TIMEOUT, "The name lookup took too long.", target.address
-				)
-			return GSResult.success("")
-
-		IP.RESOLVER_STATUS_DONE:
-			var ip := _prefer_ipv4(IP.get_resolve_item_addresses(_lookup_id))
-			lookup_cancel()
-			if ip == "":
-				return GSResult.fail(
-					GSError.CODE_NETWORK, "That name has no address.", target.address
-				)
-			return GSResult.success(ip)
-
-	lookup_cancel()
-	return GSResult.fail(
-		GSError.CODE_NETWORK, "That name does not resolve.", target.address
-	)
-
-
-## The first IPv4 address, else the first of any kind.
-##
-## A name with both records is answered AAAA-first on most resolvers (`localhost` is
-## `::1` here), and a game server listening on IPv4 alone then looks down. The site leads
-## with a server's IPv4 address for the same reason; a v6-only name still resolves.
-static func _prefer_ipv4(addresses: Array) -> String:
-	for a in addresses:
-		if str(a).is_valid_ip_address() and not str(a).contains(":"):
-			return str(a)
-	return str(addresses[0]) if not addresses.is_empty() else ""
-
-
-func lookup_cancel() -> void:
-	if _lookup_id >= 0:
-		IP.erase_resolve_item(_lookup_id)
-		_lookup_id = -1
-
-
-## Sets the result, closes, and returns it. What every finishing path calls.
-##
-## [b]And the one place a failed query is written down.[/b] Every failure here becomes
-## an offline row in [GSBrowser] and nothing else: a refresh of two hundred servers
-## that answers none of them draws two hundred grey lines and leaves no record of why.
-## Logging in the base rather than in each of the three clients is deliberate -- they
-## all finish through this method by construction, so the three cannot drift, and a
-## fourth protocol gets it for nothing.
-##
-## [b]The level is chosen by who is expected to act.[/b] A server that did not answer
-## is not a fault, it is what a browser is FOR -- servers are down, and WARN for each
-## one would fill an operator's log with the sound of the list working. What is not
-## routine is a query that could never have been made: no UDP on this platform, no
-## WebSocket in this build, no address on the target. Nobody can fix those by waiting,
-## and every server in the list fails the same way, which is the report a player
-## actually sends in.
-func finish(res: GSResult) -> GSResult:
-	result = res
-	close()
-
-	if not res.ok:
-		var fields := {
-			"protocol": String(query_name()),
-			"address": target.address if target != null else "",
-			"port": target.effective_query_port() if target != null else 0,
-			"error": str(res.error),
-		}
-
-		match res.code():
-			GSError.CODE_UNSUPPORTED, GSError.CODE_INVALID:
-				GSLog.warn(CHANNEL, "a server query could not be made at all", fields)
-			_:
-				GSLog.debug(CHANNEL, "a server query did not come back", fields)
-
-	return res

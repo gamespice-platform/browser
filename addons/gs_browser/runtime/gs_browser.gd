@@ -1,5 +1,5 @@
 class_name GSBrowser
-extends Node
+extends GSSimBrowser
 
 ## A server list: where the servers are, what they are doing, and in what order to
 ## draw them.
@@ -111,7 +111,10 @@ var _started: bool = false
 ## Kept as an object rather than as parallel arrays because "which protocol are we on
 ## for this address" is per address, and a browser that tracked it globally would
 ## fall back the whole list to A2S the first time one server was a Source server.
-class _Attempt extends RefCounted:
+class _Attempt extends GSSimBrowserAttempt:
+	signal completed
+	var complete := false
+	var direct := false
 	var entry: GSBrowserEntry = null
 	var client: GSBrowserQuery = null
 	var tried_dqp: bool = false
@@ -120,23 +123,12 @@ class _Attempt extends RefCounted:
 	## Set when no query was made at all (see [method GSBrowser.probe_refusal]).
 	var skipped: GSError = null
 
-	func poll(now_ms: int) -> bool:
-		if client == null:
-			return true
-		return client.poll(now_ms)
-
-	func result() -> GSResult:
-		if skipped != null:
-			return GSResult.failure(skipped)
-		if client == null:
-			return GSResult.fail(GSError.CODE_INTERNAL, "No query was started.")
-		return client.result
-
-	func ping_ms() -> int:
-		if client == null:
-			return -1
-		return client.ping_ms
-
+const _attempt_type := _Attempt
+const _dqp_type := GSBrowserDqpClient
+const _ws_type := GSBrowserWsClient
+const _a2s_type := GSBrowserA2sClient
+const _web_type := GSWeb
+const _log_type := GSLog
 
 func _ready() -> void:
 	start()
@@ -243,39 +235,11 @@ func refresh() -> GSResult:
 ## servers themselves: the list of who exists changes in minutes and what they are
 ## doing changes in seconds.
 func refresh_known() -> GSResult:
-	if not _started:
-		start()
-
-	if _refreshing:
-		return GSResult.fail(GSError.CODE_STATE, "A refresh is already running.")
-
-	var bad := _check_concurrency()
-	if not bad.ok:
-		return bad
-
-	_pending.clear()
-	for key in _order:
-		var entry: GSBrowserEntry = _entries[key]
-		_pending.append(entry.target)
-
-	_refresh_total = _pending.size()
-	refresh_started.emit(_refresh_total)
-
-	if _refresh_total == 0:
-		# Emitted anyway. A caller that only ever hears about a refresh that had work
-		# to do cannot tell "finished with nothing" from "never started".
-		refresh_finished.emit(0, 0)
-		return GSResult.success(0)
-
-	_refreshing = true
-	_fill_active()
-
-	# The await goes here and not earlier. _fill_active() can complete every query
-	# before this line on a loopback, which is the case that hangs a fan-out written
-	# the obvious way; _refreshing is checked first so the await is skipped entirely.
+	var begun := _start_refresh() as GSResult
+	if not begun.ok:
+		return begun
 	if _refreshing:
 		await refresh_finished
-
 	return GSResult.success(_online_count())
 
 
@@ -292,260 +256,12 @@ func query(
 	if entry == null:
 		return GSResult.fail(GSError.CODE_INVALID, "No target.")
 
-	var attempt := _begin(entry, want if not want.is_empty() else sections)
+	var attempt := _begin(entry, want if not want.is_empty() else sections) as _Attempt
 
-	while not attempt.poll(Time.get_ticks_msec()):
-		await get_tree().process_frame
-
-	_apply(attempt)
+	attempt.direct = true
+	if not attempt.complete:
+		await attempt.completed
 	return GSResult.success(entry)
-
-
-func _process(_delta: float) -> void:
-	if _active.is_empty():
-		return
-
-	var now := Time.get_ticks_msec()
-
-	for i in range(_active.size() - 1, -1, -1):
-		var attempt: _Attempt = _active[i]
-		if not attempt.poll(now):
-			continue
-
-		if _should_fall_back(attempt):
-			_fall_back(attempt)
-			continue
-
-		_active.remove_at(i)
-		_apply(attempt)
-
-	if not _refreshing:
-		return
-
-	_fill_active()
-
-	if _active.is_empty() and _pending.is_empty():
-		_refreshing = false
-		refresh_finished.emit(_online_count(), _refresh_total)
-
-
-func _check_concurrency() -> GSResult:
-	if concurrency < 0:
-		return GSResult.fail(
-			GSError.CODE_INVALID, "concurrency %d is negative; 0 means unlimited." % concurrency
-		)
-	if concurrency > CONCURRENCY_WARN or concurrency == 0:
-		GSLog.warn(CHANNEL, "this concurrency sends a burst of UDP that can look like a scan and lose replies", {
-			"concurrency": "unlimited" if concurrency == 0 else str(concurrency)
-		})
-	return GSResult.success(null)
-
-
-func _fill_active() -> void:
-	while (concurrency == 0 or _active.size() < concurrency) and not _pending.is_empty():
-		var target: GSBrowserTarget = _pending.pop_front()
-		var entry: GSBrowserEntry = _entries[target.key()]
-		_begin(entry, sections)
-
-
-func _begin(entry: GSBrowserEntry, want: PackedStringArray) -> _Attempt:
-	var attempt := _Attempt.new()
-	attempt.entry = entry
-
-	var protocol := entry.target.protocol
-
-	if protocol == GSBrowserTarget.Protocol.AUTO:
-		# A browser build has no UDP at all, so AUTO there means the WebSocket form.
-		# Asking about the capability rather than the platform name is the family
-		# rule, and here it is also the only correct question: a desktop export with
-		# UDP blocked by a firewall is in the same position.
-		protocol = (
-			GSBrowserTarget.Protocol.DQP if GSPlatform.has_udp()
-			else GSBrowserTarget.Protocol.DQP_WEB
-		)
-
-	var refusal := probe_refusal(entry.target, GSPlatform.has_udp(), _page_host())
-	if refusal != null:
-		# No socket, and nothing above debug: a row this platform cannot ask is not a
-		# fault, and a warning per row is the console noise this exists to prevent.
-		attempt.skipped = refusal
-		GSLog.debug(CHANNEL, "a server was not queried", {
-			"address": entry.target.join_address(), "why": refusal.message,
-		})
-		_active.append(attempt)
-		return attempt
-
-	match protocol:
-		GSBrowserTarget.Protocol.A2S:
-			attempt.tried_a2s = true
-			var a2s := GSBrowserA2sClient.new(entry.target)
-			a2s.timeout_ms = timeout_ms
-			a2s.retries = retries
-			a2s.want_players = want.has("players")
-			attempt.client = a2s
-			a2s.begin()
-
-		GSBrowserTarget.Protocol.DQP_WEB:
-			attempt.tried_web = true
-			var ws := GSBrowserWsClient.new(entry.target)
-			ws.timeout_ms = timeout_ms * 2
-			ws.sections = want
-			ws.if_rev = entry.rev if conditional else 0
-			attempt.client = ws
-			ws.begin()
-
-		_:
-			attempt.tried_dqp = true
-			var dqp := GSBrowserDqpClient.new(entry.target)
-			dqp.timeout_ms = timeout_ms
-			dqp.retries = retries
-			dqp.sections = want
-			dqp.if_rev = entry.rev if conditional else 0
-			attempt.client = dqp
-			dqp.begin()
-
-	_active.append(attempt)
-	return attempt
-
-
-## Why [param target] must not be asked at all from here, or null to ask it.
-##
-## [param page_host] is the web page's host, "" off the web. Two cases, both decided
-## before a socket exists, because a browser logs a failed WebSocket to its console
-## whatever the script does:
-## [br]- no UDP, and a listing said the server speaks A2S and nothing of DQP's (with no
-## WebSocket URL of its own to say otherwise): there is no query this platform can make;
-## [br]- a page served from a real host, and a loopback target the player did not type
-## ([member GSBrowserTarget.typed]): no visitor's 127.0.0.1 is the server.
-## [br]Both fail with [constant GSError.CODE_UNSUPPORTED], which an entry shows as
-## [constant GSBrowserEntry.Status.UNQUERYABLE]. A desktop build has UDP and no page, so
-## neither applies there.
-static func probe_refusal(target: GSBrowserTarget, has_udp: bool, page_host: String) -> GSError:
-	if target == null:
-		return GSError.make(GSError.CODE_INVALID, "No target.")
-
-	if not has_udp and target.websocket_url == "" and not target.may_speak_dqp():
-		return GSError.make(
-			GSError.CODE_UNSUPPORTED,
-			"This server answers only %s, which needs UDP this platform does not have."
-				% "/".join(target.protocols).to_upper()
-		)
-
-	if (
-		page_host != ""
-		and not GSBrowserTarget.is_loopback_host(page_host)
-		and GSBrowserTarget.is_loopback_host(target.query_host())
-		and not target.typed
-	):
-		return GSError.make(
-			GSError.CODE_UNSUPPORTED,
-			"A loopback address is this visitor's own machine, not a server this page lists."
-		)
-
-	return null
-
-
-## The web page's host name, or "" off the web.
-static func _page_host() -> String:
-	if not GSPlatform.is_web():
-		return ""
-	var loc: Variant = GSWeb.get_global("location")
-	if loc == null:
-		return ""
-	var host: Variant = loc.hostname
-	return host if host is String else ""
-
-
-## Whether a failed DQP attempt should be retried as A2S.
-##
-## Only on AUTO, only once, and only for a timeout or a parse failure — never for a
-## refusal. A server that answered DQP with an error understood the question, and
-## asking it again in another protocol doubles the traffic to a server that already
-## said no.
-func _should_fall_back(attempt: _Attempt) -> bool:
-	if attempt.entry.target.protocol != GSBrowserTarget.Protocol.AUTO:
-		return false
-	if attempt.tried_a2s or not GSPlatform.has_udp():
-		return false
-
-	var res := attempt.result()
-	if res == null or res.ok:
-		return false
-
-	return res.code() == GSError.CODE_TIMEOUT or res.code() == GSError.CODE_PARSE
-
-
-func _fall_back(attempt: _Attempt) -> void:
-	attempt.tried_a2s = true
-
-	var a2s := GSBrowserA2sClient.new(attempt.entry.target)
-	a2s.timeout_ms = timeout_ms
-	a2s.retries = retries
-	a2s.want_players = sections.has("players")
-	attempt.client = a2s
-	a2s.begin()
-
-
-func _apply(attempt: _Attempt) -> void:
-	var entry := attempt.entry
-	var res := attempt.result()
-
-	if res == null:
-		entry.mark_offline(GSError.make(
-			GSError.CODE_INTERNAL, "The query produced no result."
-		))
-		entry_updated.emit(entry)
-		return
-
-	if not res.ok:
-		entry.mark_offline(res.error)
-		entry_updated.emit(entry)
-		return
-
-	entry.ping_ms = attempt.ping_ms()
-
-	var value: Variant = res.value
-
-	if attempt.tried_a2s:
-		var body: Dictionary = value
-		var info: Variant = body.get("info")
-		if typeof(info) == TYPE_DICTIONARY:
-			entry.apply_a2s(info as Dictionary)
-		var players: Variant = body.get("players")
-		if typeof(players) == TYPE_ARRAY:
-			entry.apply_a2s_players(players as Array)
-	else:
-		var applied := entry.apply_dqp(value as Dictionary)
-		if not applied.ok:
-			entry.mark_offline(applied.error)
-
-	entry_updated.emit(entry)
-
-
-func _online_count() -> int:
-	var total := 0
-	for key in _order:
-		if (_entries[key] as GSBrowserEntry).is_online():
-			total += 1
-	return total
-
-
-## Stops every outstanding query.
-##
-## What a player leaving the browser screen calls. Without it a refresh of two
-## hundred servers keeps a socket open per outstanding query for as long as the
-## timeouts last, on a screen nobody is looking at.
-func cancel() -> void:
-	for attempt in _active:
-		if attempt.client != null:
-			attempt.client.close()
-
-	_active.clear()
-	_pending.clear()
-
-	if _refreshing:
-		_refreshing = false
-		refresh_finished.emit(_online_count(), _refresh_total)
 
 
 func is_refreshing() -> bool:
