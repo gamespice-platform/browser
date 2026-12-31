@@ -127,7 +127,7 @@ func _fetch() -> GSResult:
 			return res.wrap("Could not read the server listing.")
 
 		var doc: Variant = res.value
-		_collect(doc, out, seen)
+		_collect_listing(doc, out, seen, GSBrowserTarget)
 
 		pages = _total_pages(doc)
 		page += 1
@@ -138,69 +138,3 @@ func _fetch() -> GSResult:
 		})
 
 	return GSResult.success(out)
-
-
-## The rows of one page. Reads website-city's shape ([code]data[/code] with [code]host[/code],
-## [code]port[/code], [code]queryPort[/code]) and the looser shapes a community's own listing
-## might send: a bare array, [code]servers[/code], [code]ip[/code]/[code]address[/code],
-## [code]query_port[/code].
-static func _collect(doc: Variant, out: Array[GSBrowserTarget], seen: Dictionary) -> void:
-	var rows: Array = []
-
-	if typeof(doc) == TYPE_ARRAY:
-		rows = doc
-	elif typeof(doc) == TYPE_DICTIONARY:
-		for key in ["data", "servers", "results", "items"]:
-			if typeof((doc as Dictionary).get(key)) == TYPE_ARRAY:
-				rows = (doc as Dictionary)[key]
-				break
-
-	for entry in rows:
-		if typeof(entry) != TYPE_DICTIONARY:
-			continue
-		var row: Dictionary = entry
-
-		var address := str(row.get("host", row.get("address", row.get("ip", "")))).strip_edges()
-		if address == "" or not GSBrowserTarget.is_plausible_host(address):
-			continue
-
-		var port := _port(row.get("port"))
-		if port < 1 or port > 65535:
-			continue
-
-		var target := GSBrowserTarget.make(address, port)
-
-		var query_port := _port(row.get("queryPort", row.get("query_port")))
-		if query_port > 0 and query_port <= 65535 and query_port != port:
-			target.query_port = query_port
-
-		# Kept only so a browser with no UDP can skip a server it has no way to ask.
-		target.set_protocols(row.get("protocols", []))
-
-		# One server listed twice (a page boundary moved under a refresh) is one row.
-		var key := target.key()
-		if seen.has(key):
-			continue
-		seen[key] = true
-
-		out.append(target)
-
-
-static func _total_pages(doc: Variant) -> int:
-	if typeof(doc) != TYPE_DICTIONARY:
-		return 1
-	var pagination: Variant = (doc as Dictionary).get("pagination")
-	if typeof(pagination) != TYPE_DICTIONARY:
-		return 1
-	return maxi(1, int((pagination as Dictionary).get("totalPages", 1)))
-
-
-## A port from JSON, where it is a float, possibly a string, and [code]null[/code] for "the
-## same as the game port". [code]int(null)[/code] is a script error, not a zero.
-static func _port(value: Variant) -> int:
-	match typeof(value):
-		TYPE_INT, TYPE_FLOAT:
-			return int(value)
-		TYPE_STRING:
-			return int(value) if (value as String).is_valid_int() else 0
-	return 0

@@ -95,30 +95,6 @@ static func of(target_: GSBrowserTarget) -> GSBrowserEntry:
 	return out
 
 
-func key() -> String:
-	return target.key() if target != null else ""
-
-
-func join_address() -> String:
-	return target.join_address() if target != null else ""
-
-
-func slots_free() -> int:
-	return maxi(0, max_players - players - bots - connecting)
-
-
-func is_full() -> bool:
-	return max_players > 0 and slots_free() <= 0
-
-
-func is_empty() -> bool:
-	return players == 0
-
-
-func needs_password() -> bool:
-	return visibility == "password"
-
-
 static func _clip(text: String) -> String:
 	if text.length() <= MAX_TEXT:
 		return text

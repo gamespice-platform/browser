@@ -1,6 +1,6 @@
 @tool
 class_name GSBrowserFilter
-extends Resource
+extends GSSimBrowserFilter
 
 ## What a player wants to see, and in what order.
 ##
@@ -85,125 +85,6 @@ var friend_counts: Dictionary = {}
 
 ## Entry keys that are official or verified, set by the caller for [constant Sort.BEST].
 var official_keys: Dictionary = {}
-
-
-func matches(entry: GSBrowserEntry, is_favourite: bool = false) -> bool:
-	if online_only and not entry.is_online():
-		return false
-
-	if text != "":
-		var needle := text.to_lower()
-		var haystack := "%s %s %s" % [entry.name, entry.map, entry.game]
-		if not haystack.to_lower().contains(needle):
-			return false
-
-	if map != "" and entry.map.to_lower() != map.to_lower():
-		return false
-
-	if game_id != "" and entry.game_id != game_id:
-		return false
-
-	if version != "" and entry.version != version:
-		return false
-
-	if hide_empty and entry.players <= 0:
-		return false
-
-	if hide_full and entry.is_full():
-		return false
-
-	if hide_password and entry.needs_password():
-		return false
-
-	if entry.players < min_players:
-		return false
-
-	if max_ping > 0 and entry.ping_ms >= 0 and entry.ping_ms > max_ping:
-		return false
-
-	for tag in tags_all:
-		if not _has_tag(entry, str(tag)):
-			return false
-
-	if not tags_any.is_empty():
-		var any := false
-		for tag in tags_any:
-			if _has_tag(entry, str(tag)):
-				any = true
-				break
-		if not any:
-			return false
-
-	# The favourite flag is read for ordering, not for filtering, unless a caller
-	# asked for it. Kept as a parameter rather than a field on the entry because
-	# whether something is a favourite belongs to the player, not to the server.
-	if is_favourite:
-		return true
-
-	return true
-
-
-func _has_tag(entry: GSBrowserEntry, tag: String) -> bool:
-	var wanted := tag.to_lower()
-	for held in entry.tags:
-		if str(held).to_lower() == wanted:
-			return true
-	return false
-
-
-## Orders [param entries] in place under [member sort].
-##
-## [param favourites] is the set of keys to float, when [member favourites_first].
-func apply_sort(entries: Array[GSBrowserEntry], favourites: Dictionary = {}) -> void:
-	var mode := sort
-	var float_favourites := favourites_first and not favourites.is_empty()
-
-	entries.sort_custom(func(a: GSBrowserEntry, b: GSBrowserEntry) -> bool:
-		if float_favourites:
-			var fa := favourites.has(a.key())
-			var fb := favourites.has(b.key())
-			if fa != fb:
-				return fa
-
-		match mode:
-			Sort.PING:
-				# An unmeasured ping sorts last rather than first. -1 is "we do not
-				# know", and a browser that reads it as zero puts every server nobody
-				# has reached above every server somebody has.
-				var pa := a.ping_ms if a.ping_ms >= 0 else 1 << 30
-				var pb := b.ping_ms if b.ping_ms >= 0 else 1 << 30
-				if pa != pb:
-					return pa < pb
-			Sort.BEST:
-				var sa := _best(a)
-				var sb := _best(b)
-				if not is_equal_approx(sa, sb):
-					return sa > sb
-			Sort.PLAYERS:
-				if a.players != b.players:
-					return a.players > b.players
-			Sort.PLAYERS_ASC:
-				if a.players != b.players:
-					return a.players < b.players
-			Sort.SLOTS_FREE:
-				if a.slots_free() != b.slots_free():
-					return a.slots_free() > b.slots_free()
-			Sort.NAME:
-				if a.name != b.name:
-					return a.name.nocasecmp_to(b.name) < 0
-			Sort.MAP:
-				if a.map != b.map:
-					return a.map.nocasecmp_to(b.map) < 0
-
-		# One stable tie-break for every mode. Without it two servers with the same
-		# ping swap places on every refresh and the row a player was about to click
-		# moves out from under them.
-		return a.key() < b.key()
-	)
-
-
-func _best(entry: GSBrowserEntry) -> float:
-	return GSBrowserScore.score(entry, int(friend_counts.get(entry.key(), 0)), party_size, official_keys.has(entry.key()))
 
 
 func sort_name() -> String:

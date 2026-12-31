@@ -1,5 +1,5 @@
 class_name GSBrowserSource
-extends RefCounted
+extends GSSimBrowserSource
 
 ## Where a list of addresses comes from. Subclass point.
 ##

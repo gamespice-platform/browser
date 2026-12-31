@@ -97,6 +97,7 @@ var filter: GSBrowserFilter = null
 var favourites: GSBrowserFavourites = null
 
 var _entries: Dictionary = {}
+var _ordered_rows: Array[GSBrowserEntry] = []
 var _order: Array[String] = []
 var _pending: Array[GSBrowserTarget] = []
 var _active: Array[_Attempt] = []
@@ -285,20 +286,6 @@ func entry_for(key: String) -> GSBrowserEntry:
 
 func count() -> int:
 	return _order.size()
-
-
-## The rows to draw: filtered and ordered.
-func filtered() -> Array[GSBrowserEntry]:
-	var saved := favourites.keys()
-	var out: Array[GSBrowserEntry] = []
-
-	for key in _order:
-		var entry: GSBrowserEntry = _entries[key]
-		if filter.matches(entry, saved.has(key)):
-			out.append(entry)
-
-	filter.apply_sort(out, saved)
-	return out
 
 
 func clear() -> void:
