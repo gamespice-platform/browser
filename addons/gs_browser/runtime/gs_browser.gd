@@ -125,11 +125,11 @@ class _Attempt extends GSSimBrowserAttempt:
 	var skipped: GSError = null
 
 const _attempt_type := _Attempt
-const _dqp_type := GSBrowserDqpClient
-const _ws_type := GSBrowserWsClient
+var _dqp_type: Variant = GSBrowserDqpClient
+var _ws_type: Variant = GSBrowserWsClient
 const _a2s_type := GSBrowserA2sClient
-const _web_type := GSWeb
-const _log_type := GSLog
+var _web_type: Variant = GSWeb
+var _log_type: Variant = GSLog
 
 func _ready() -> void:
 	start()

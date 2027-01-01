@@ -17,7 +17,7 @@ extends GSSimBrowserQuery
 ## which throws away the return type of the one method the whole design turns on.
 
 const CHANNEL := "browser"
-const _log_type := GSLog
+var _log_type: Variant = GSLog
 
 ## Where to ask.
 var target: GSBrowserTarget = null
