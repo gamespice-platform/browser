@@ -247,6 +247,7 @@ func refresh_known() -> GSResult:
 ## Queries one server directly, with whatever sections the caller wants.
 ##
 ## For the server a player clicked, which is where a roster is worth a round trip.
+# hot-script: rules runs on sign-on, a command, a notice or a log line. Per-tick work here: WRITE IT IN RUST.
 func query(
 	target: GSBrowserTarget, want: PackedStringArray = PackedStringArray()
 ) -> GSResult:

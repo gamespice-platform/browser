@@ -68,6 +68,7 @@ var typed: bool = false
 const DQP_PROTOCOLS: Array[String] = ["dqp", "dqp_web", "dqp-ws", "dqp_ws", "ws", "websocket"]
 
 
+# hot-script: rules runs on sign-on, a command, a notice or a log line. Per-tick work here: WRITE IT IN RUST.
 static func make(
 	p_address: String, p_port: int = 27015, p_protocol: Protocol = Protocol.AUTO
 ) -> GSBrowserTarget:
