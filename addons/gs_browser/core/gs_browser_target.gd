@@ -107,7 +107,7 @@ static func parse(text: String, default_port: int = 27015) -> GSResult:
 			host = raw.substr(0, colon)
 			port = int(raw.substr(colon + 1))
 
-	if not is_plausible_host(host):
+	if not GSSimBrowserTarget.is_plausible_host(host):
 		return GSResult.fail(
 			GSError.CODE_INVALID, "That is not a host.", "%s -> %s" % [raw, host]
 		)
