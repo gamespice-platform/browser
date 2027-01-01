@@ -127,7 +127,7 @@ class _Attempt extends GSSimBrowserAttempt:
 const _attempt_type := _Attempt
 var _dqp_type: Variant = GSBrowserDqpClient
 var _ws_type: Variant = GSBrowserWsClient
-const _a2s_type := GSBrowserA2sClient
+var _a2s_type: Variant = GSBrowserA2sClient
 var _web_type: Variant = GSWeb
 var _log_type: Variant = GSLog
 
